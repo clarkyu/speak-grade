@@ -1,0 +1,247 @@
+// SpeakGrade data model — single source of truth for entities & state machines
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  TEACHER
+  STUDENT
+}
+
+enum AssignmentType {
+  OPEN_RESPONSE
+  READ_ALOUD
+}
+
+enum AssignmentStatus {
+  DRAFT
+  PUBLISHED
+  CLOSED
+}
+
+enum SubmissionStatus {
+  DRAFT
+  SUBMITTED
+  PROCESSING
+  AI_GRADED
+  RELEASED
+  FAILED
+}
+
+enum MediaKind {
+  AUDIO
+  VIDEO
+}
+
+enum MediaStatus {
+  PENDING
+  UPLOADED
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role
+  locale       String   @default("zh-CN")
+  createdAt    DateTime @default(now())
+
+  classes     Class[]         @relation("TeacherClasses")
+  enrollments Enrollment[]
+  assignments Assignment[]
+  submissions Submission[]
+  mediaAssets MediaAsset[]
+  reviews     TeacherReview[]
+}
+
+model Class {
+  id         String    @id @default(cuid())
+  name       String
+  gradeLevel String?
+  inviteCode String    @unique
+  teacherId  String
+  teacher    User      @relation("TeacherClasses", fields: [teacherId], references: [id])
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  enrollments  Enrollment[]
+  publications AssignmentPublication[]
+}
+
+model Enrollment {
+  id            String   @id @default(cuid())
+  classId       String
+  class         Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  studentId     String
+  student       User     @relation(fields: [studentId], references: [id])
+  // Teacher-editable: self-registered names are unreliable for gradebooks
+  displayName   String?
+  studentNumber String?
+  joinedAt      DateTime @default(now())
+
+  @@unique([classId, studentId])
+}
+
+model Assignment {
+  id               String           @id @default(cuid())
+  teacherId        String
+  teacher          User             @relation(fields: [teacherId], references: [id])
+  title            String
+  description      String           @default("")
+  type             AssignmentType   @default(OPEN_RESPONSE)
+  // BCP-47, e.g. "en-US" — language is data, not code
+  language         String           @default("en-US")
+  // Feedback must be readable by the student, not necessarily the target language
+  feedbackLanguage String           @default("zh-CN")
+  gradeLevel       String?
+  difficulty       String?
+  rubric           Json
+  status           AssignmentStatus @default(DRAFT)
+  aiGenerationMeta Json?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  questions    Question[]
+  publications AssignmentPublication[]
+}
+
+model Question {
+  id             String     @id @default(cuid())
+  assignmentId   String
+  assignment     Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  order          Int
+  prompt         String
+  instructions   String     @default("")
+  // Required for READ_ALOUD; reserved for Phase 2 pronunciation assessment
+  referenceText  String?
+  maxDurationSec Int        @default(180)
+  points         Int        @default(20)
+
+  answers Answer[]
+}
+
+model AssignmentPublication {
+  id           String     @id @default(cuid())
+  assignmentId String
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  classId      String
+  class        Class      @relation(fields: [classId], references: [id], onDelete: Cascade)
+  publishedAt  DateTime   @default(now())
+  dueAt        DateTime?
+  allowLate    Boolean    @default(true)
+
+  submissions Submission[]
+
+  @@unique([assignmentId, classId])
+}
+
+model Submission {
+  id            String                @id @default(cuid())
+  publicationId String
+  publication   AssignmentPublication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  studentId     String
+  student       User                  @relation(fields: [studentId], references: [id])
+  status        SubmissionStatus      @default(DRAFT)
+  attemptNo     Int                   @default(1)
+  submittedAt   DateTime?
+  gradedAt      DateTime?
+  releasedAt    DateTime?
+  createdAt     DateTime              @default(now())
+
+  answers Answer[]
+  review  TeacherReview?
+  jobs    GradingJob[]
+
+  @@unique([publicationId, studentId, attemptNo])
+}
+
+model Answer {
+  id             String      @id @default(cuid())
+  submissionId   String
+  submission     Submission  @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  questionId     String
+  question       Question    @relation(fields: [questionId], references: [id])
+  mediaAssetId   String?
+  mediaAsset     MediaAsset? @relation(fields: [mediaAssetId], references: [id])
+  transcript     String?
+  // Word-level timestamps/confidence from ASR — powers transcript-audio sync in review UI
+  transcriptMeta Json?
+  asrProvider    String?
+  durationSec    Float?
+
+  grading AiGrading?
+
+  @@unique([submissionId, questionId])
+}
+
+model MediaAsset {
+  id         String      @id @default(cuid())
+  ownerId    String
+  owner      User        @relation(fields: [ownerId], references: [id])
+  r2Key      String      @unique
+  mimeType   String
+  sizeBytes  Int
+  kind       MediaKind
+  status     MediaStatus @default(PENDING)
+  createdAt  DateTime    @default(now())
+
+  answers Answer[]
+}
+
+model AiGrading {
+  id              String   @id @default(cuid())
+  answerId        String   @unique
+  answer          Answer   @relation(fields: [answerId], references: [id], onDelete: Cascade)
+  model           String
+  promptVersion   String
+  // Per-criterion: [{key, score, maxScore, comment, evidence[]}]
+  scores          Json
+  overallFeedback String
+  totalScore      Float
+  confidence      String
+  flags           Json?
+  // Phase 2: Azure Pronunciation Assessment result shape reserved here
+  pronunciation   Json?
+  rawResponse     Json
+  createdAt       DateTime @default(now())
+}
+
+model TeacherReview {
+  id             String     @id @default(cuid())
+  submissionId   String     @unique
+  submission     Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  reviewerId     String
+  reviewer       User       @relation(fields: [reviewerId], references: [id])
+  // AI original scores live in AiGrading and are never overwritten —
+  // the AI-vs-teacher delta is the core grading-quality metric
+  adjustedScores Json?
+  finalScore     Float
+  teacherComment String?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+}
+
+model GradingJob {
+  id           String     @id @default(cuid())
+  submissionId String
+  submission   Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  status       JobStatus  @default(QUEUED)
+  attempts     Int        @default(0)
+  lastError    String?
+  inngestRunId String?
+  createdAt    DateTime   @default(now())
+  finishedAt   DateTime?
+}
