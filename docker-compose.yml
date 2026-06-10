@@ -1,0 +1,29 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: speakgrade
+      POSTGRES_PASSWORD: speakgrade
+      POSTGRES_DB: speakgrade
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  # Optional: local S3-compatible storage standing in for Cloudflare R2.
+  # Point R2_ENDPOINT=http://localhost:9000 and create a "speak-grade" bucket.
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: speakgrade
+      MINIO_ROOT_PASSWORD: speakgrade
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+
+volumes:
+  pgdata:
+  miniodata:
