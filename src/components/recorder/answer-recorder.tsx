@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMediaRecorder } from "./use-media-recorder";
 import { uploadMedia } from "./upload";
@@ -27,6 +27,13 @@ export function AnswerRecorder({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const previewUrl = useMemo(() => (blob ? URL.createObjectURL(blob) : null), [blob]);
+  // Revoke stale object URLs — repeated re-records would otherwise pin every
+  // discarded recording's Blob in memory for the page lifetime.
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   async function submitMedia(data: Blob, type: string) {
     setUploading(true);

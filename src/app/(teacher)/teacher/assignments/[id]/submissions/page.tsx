@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { requireTeacher } from "@/server/authz";
 import { releaseAllForPublication } from "@/server/actions/reviews";
 import { Button, Card, EmptyState, StatusBadge } from "@/components/ui";
+import { aiTotalOf, needsAttention } from "@/lib/grading";
 import { formatDate } from "@/lib/utils";
 
 export const metadata = { title: "提交列表" };
@@ -64,26 +65,16 @@ export default async function SubmissionsPage({
     }),
   ]);
 
-  const nameOf = (studentId: string) => {
-    const e = enrollments.find((x) => x.studentId === studentId);
-    return e?.displayName ?? e?.student.name ?? "未知学生";
-  };
+  const nameById = new Map(
+    enrollments.map((e) => [e.studentId, e.displayName ?? e.student.name])
+  );
+  const nameOf = (studentId: string) => nameById.get(studentId) ?? "未知学生";
 
   const rows: SubmissionWithMeta[] = submissions
     .filter((s) => s.status !== "DRAFT")
     .map((s) => {
-      const flagged = s.answers.some((a) => {
-        const flags = (a.grading?.flags ?? {}) as Record<string, unknown>;
-        return (
-          flags.offTopic === true ||
-          flags.tooShort === true ||
-          flags.unintelligible === true ||
-          a.grading?.confidence === "low"
-        );
-      });
-      const aiTotal = s.answers.every((a) => a.grading)
-        ? s.answers.reduce((sum, a) => sum + (a.grading?.totalScore ?? 0), 0)
-        : null;
+      const flagged = s.answers.some((a) => needsAttention(a.grading));
+      const aiTotal = s.answers.every((a) => a.grading) ? aiTotalOf(s.answers) : null;
       return {
         id: s.id,
         status: s.status,

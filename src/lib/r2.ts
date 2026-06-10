@@ -1,4 +1,10 @@
-import { S3Client, HeadObjectCommand, GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import {
+  S3Client,
+  HeadObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  DeleteObjectCommand,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 const BUCKET = process.env.R2_BUCKET ?? "speak-grade";
@@ -39,10 +45,23 @@ export async function presignDownload(key: string, ttlSec = 3600) {
 export async function headObject(key: string): Promise<number | null> {
   try {
     const res = await r2().send(new HeadObjectCommand({ Bucket: BUCKET, Key: key }));
-    return res.ContentLength ?? 0;
+    return res.ContentLength ?? null;
   } catch {
     return null;
   }
+}
+
+/** Best-effort delete (used when an upload violates size limits). */
+export async function deleteObject(key: string): Promise<void> {
+  try {
+    await r2().send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
+  } catch {
+    // best-effort cleanup
+  }
+}
+
+export function maxBytesFor(kind: "AUDIO" | "VIDEO") {
+  return kind === "VIDEO" ? UPLOAD_LIMITS.videoMaxBytes : UPLOAD_LIMITS.audioMaxBytes;
 }
 
 export const UPLOAD_LIMITS = {

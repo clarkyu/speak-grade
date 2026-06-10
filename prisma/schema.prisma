@@ -212,7 +212,11 @@ model AiGrading {
   overallFeedback String
   totalScore      Float
   confidence      String
+  // Quality flags only: {offTopic, tooShort, unintelligible}
   flags           Json?
+  // Student-facing feedback lists (string[])
+  strengths       Json?
+  improvements    Json?
   // Phase 2: Azure Pronunciation Assessment result shape reserved here
   pronunciation   Json?
   rawResponse     Json

@@ -53,6 +53,19 @@ export async function attachAnswer(formData: FormData) {
   if (submission.studentId !== student.id) throw new Error("无权操作");
   if (submission.status !== "DRAFT") throw new Error("已提交的作业不能修改");
 
+  const { publication } = submission;
+  if (publication.dueAt && !publication.allowLate && publication.dueAt < new Date()) {
+    throw new Error("作业已截止");
+  }
+
+  // The question must belong to this submission's assignment — otherwise a
+  // crafted request could attach answers to foreign questions and satisfy
+  // the "all questions answered" check with bogus rows.
+  const question = await db.question.findUniqueOrThrow({ where: { id: questionId } });
+  if (question.assignmentId !== publication.assignmentId) {
+    throw new Error("题目不属于该作业");
+  }
+
   const media = await db.mediaAsset.findUniqueOrThrow({ where: { id: mediaAssetId } });
   if (media.ownerId !== student.id || media.status !== "UPLOADED") {
     throw new Error("媒体文件无效");

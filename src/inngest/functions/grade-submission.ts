@@ -54,15 +54,34 @@ export const gradeSubmission = inngest.createFunction(
     });
     if (!claimed) return { skipped: true, reason: "not in SUBMITTED state" };
 
+    // Keep this step's payload slim — its JSON result is replayed into every
+    // subsequent step invocation by Inngest.
     const submission = await step.run("load", async () => {
-      const sub = await db.submission.findUniqueOrThrow({
+      return db.submission.findUniqueOrThrow({
         where: { id: submissionId },
-        include: {
-          answers: { include: { mediaAsset: true, question: true } },
-          publication: { include: { assignment: true } },
+        select: {
+          id: true,
+          answers: {
+            select: {
+              id: true,
+              transcript: true,
+              mediaAsset: { select: { r2Key: true, mimeType: true } },
+            },
+          },
+          publication: {
+            select: {
+              assignment: {
+                select: {
+                  language: true,
+                  feedbackLanguage: true,
+                  gradeLevel: true,
+                  rubric: true,
+                },
+              },
+            },
+          },
         },
       });
-      return sub;
     });
 
     const assignment = submission.publication.assignment;
@@ -136,11 +155,9 @@ export const gradeSubmission = inngest.createFunction(
             overallFeedback: result.overallFeedback,
             totalScore: result.totalScore,
             confidence: result.confidence,
-            flags: {
-              ...result.flags,
-              strengths: result.strengths,
-              improvements: result.improvements,
-            } as unknown as Prisma.InputJsonValue,
+            flags: result.flags as unknown as Prisma.InputJsonValue,
+            strengths: result.strengths as unknown as Prisma.InputJsonValue,
+            improvements: result.improvements as unknown as Prisma.InputJsonValue,
             rawResponse: raw as Prisma.InputJsonValue,
           },
         });

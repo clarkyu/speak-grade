@@ -3,7 +3,7 @@ import { z } from "zod";
 import { nanoid } from "nanoid";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { presignUpload, UPLOAD_LIMITS } from "@/lib/r2";
+import { presignUpload, UPLOAD_LIMITS, maxBytesFor } from "@/lib/r2";
 
 const bodySchema = z.object({
   mimeType: z.string(),
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: `不支持的文件类型: ${baseMime}` }, { status: 400 });
   }
   const kind = baseMime.startsWith("video/") ? "VIDEO" : "AUDIO";
-  const maxBytes = kind === "VIDEO" ? UPLOAD_LIMITS.videoMaxBytes : UPLOAD_LIMITS.audioMaxBytes;
+  const maxBytes = maxBytesFor(kind);
   if (sizeBytes > maxBytes) {
     return NextResponse.json(
       { error: `文件过大（上限 ${Math.round(maxBytes / 1024 / 1024)}MB）` },

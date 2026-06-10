@@ -51,13 +51,20 @@ export async function generateAssignmentAction(
         rubric: generated.rubric as unknown as Prisma.InputJsonValue,
         aiGenerationMeta: { params } as unknown as Prisma.InputJsonValue,
         questions: {
-          create: generated.questions.map((q, i) => ({
-            order: i,
-            prompt: q.prompt,
-            instructions: q.instructions,
-            referenceText: q.referenceText,
-            points: Math.round(generated.rubric.totalPoints / generated.questions.length),
-          })),
+          create: generated.questions.map((q, i) => {
+            // Distribute totalPoints so per-question points sum exactly to it
+            // (100/3 → 34+33+33, not 33×3=99)
+            const n = generated.questions.length;
+            const base = Math.floor(generated.rubric.totalPoints / n);
+            const remainder = generated.rubric.totalPoints - base * n;
+            return {
+              order: i,
+              prompt: q.prompt,
+              instructions: q.instructions,
+              referenceText: q.referenceText,
+              points: base + (i < remainder ? 1 : 0),
+            };
+          }),
         },
       },
     });
@@ -161,9 +168,9 @@ export async function publishAssignmentAction(
   const classId = String(formData.get("classId") ?? "");
   const dueAtRaw = String(formData.get("dueAt") ?? "");
 
+  if (!classId) return { error: "请选择班级" };
   await requireOwnAssignment(assignmentId, teacher.id);
   await requireOwnClass(classId, teacher.id);
-  if (!classId) return { error: "请选择班级" };
 
   await db.$transaction([
     db.assignmentPublication.upsert({

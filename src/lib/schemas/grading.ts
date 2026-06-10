@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { criterionKeySchema } from "./rubric";
+import { criterionKeySchema, CRITERION_KEYS } from "./rubric";
 
 // What Claude must return when grading one answer. Structured outputs cannot
 // express numeric bounds, so scores are clamped/validated here in code.
@@ -39,16 +39,7 @@ export const gradingJsonSchema = {
       items: {
         type: "object",
         properties: {
-          key: {
-            type: "string",
-            enum: [
-              "content_relevance",
-              "grammar",
-              "vocabulary",
-              "fluency",
-              "coherence",
-            ],
-          },
+          key: { type: "string", enum: [...CRITERION_KEYS] },
           score: { type: "number" },
           maxScore: { type: "number" },
           comment: { type: "string" },

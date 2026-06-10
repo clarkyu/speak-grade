@@ -35,3 +35,24 @@ export async function requireOwnAssignment(assignmentId: string, teacherId: stri
   if (!assignment) throw new Error("无权访问该作业");
   return assignment;
 }
+
+/** Single definition of submission ownership — used by actions and pages alike. */
+export function ownsSubmission(
+  submission: { publication: { assignment: { teacherId: string } } },
+  teacherId: string
+): boolean {
+  return submission.publication.assignment.teacherId === teacherId;
+}
+
+/** Throws unless the submission's assignment belongs to the teacher. */
+export async function requireOwnSubmission(submissionId: string, teacherId: string) {
+  const submission = await db.submission.findUniqueOrThrow({
+    where: { id: submissionId },
+    include: {
+      publication: { include: { assignment: true } },
+      answers: { include: { grading: { select: { totalScore: true } } } },
+    },
+  });
+  if (!ownsSubmission(submission, teacherId)) throw new Error("无权访问该提交");
+  return submission;
+}

@@ -2,18 +2,11 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { requireStudent } from "@/server/authz";
 import { Card } from "@/components/ui";
-import { CRITERION_LABELS, type CriterionKey } from "@/lib/schemas/rubric";
+import { CRITERION_LABELS } from "@/lib/schemas/rubric";
+import { parseCriterionScores, parseStringList } from "@/lib/grading";
 import { formatDate } from "@/lib/utils";
 
 export const metadata = { title: "成绩与评语" };
-
-interface CriterionScore {
-  key: CriterionKey;
-  score: number;
-  maxScore: number;
-  comment: string;
-  evidence: string[];
-}
 
 export default async function ResultPage({
   params,
@@ -60,8 +53,9 @@ export default async function ResultPage({
       {submission.answers.map((answer, i) => {
         const grading = answer.grading;
         if (!grading) return null;
-        const scores = (grading.scores ?? []) as unknown as CriterionScore[];
-        const flags = (grading.flags ?? {}) as { strengths?: string[]; improvements?: string[] };
+        const scores = parseCriterionScores(grading.scores);
+        const strengths = parseStringList(grading.strengths);
+        const improvements = parseStringList(grading.improvements);
         return (
           <Card key={answer.id} className="space-y-3">
             <p className="text-sm font-semibold text-stone-500">
@@ -83,21 +77,21 @@ export default async function ResultPage({
             </div>
             <p className="rounded-lg bg-teal-50 p-3 text-sm">{grading.overallFeedback}</p>
             <div className="grid gap-2 sm:grid-cols-2">
-              {flags.strengths && flags.strengths.length > 0 && (
+              {strengths.length > 0 && (
                 <div className="rounded-lg bg-emerald-50 p-3 text-sm">
                   <p className="font-medium text-emerald-800">👍 做得好</p>
                   <ul className="mt-1 list-inside list-disc text-emerald-700">
-                    {flags.strengths.map((s, j) => (
+                    {strengths.map((s, j) => (
                       <li key={j}>{s}</li>
                     ))}
                   </ul>
                 </div>
               )}
-              {flags.improvements && flags.improvements.length > 0 && (
+              {improvements.length > 0 && (
                 <div className="rounded-lg bg-amber-50 p-3 text-sm">
                   <p className="font-medium text-amber-800">💪 可以更好</p>
                   <ul className="mt-1 list-inside list-disc text-amber-700">
-                    {flags.improvements.map((s, j) => (
+                    {improvements.map((s, j) => (
                       <li key={j}>{s}</li>
                     ))}
                   </ul>

@@ -157,6 +157,8 @@ CREATE TABLE "AiGrading" (
     "totalScore" DOUBLE PRECISION NOT NULL,
     "confidence" TEXT NOT NULL,
     "flags" JSONB,
+    "strengths" JSONB,
+    "improvements" JSONB,
     "pronunciation" JSONB,
     "rawResponse" JSONB NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

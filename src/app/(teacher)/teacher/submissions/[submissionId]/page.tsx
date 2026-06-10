@@ -1,22 +1,20 @@
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
-import { requireTeacher } from "@/server/authz";
+import { requireTeacher, ownsSubmission } from "@/server/authz";
 import { presignDownload } from "@/lib/r2";
 import { saveReview, releaseSubmission, retryGrading } from "@/server/actions/reviews";
 import { Button, Card, Input, Label, StatusBadge, Textarea } from "@/components/ui";
-import { CRITERION_LABELS, type CriterionKey } from "@/lib/schemas/rubric";
+import { CRITERION_LABELS } from "@/lib/schemas/rubric";
+import {
+  aiTotalOf,
+  parseFlags,
+  parseStringList,
+  parseCriterionScores,
+} from "@/lib/grading";
 import { formatDate, formatDuration } from "@/lib/utils";
 import { AudioTranscript } from "@/components/grading/audio-transcript";
 
 export const metadata = { title: "复核提交" };
-
-interface CriterionScore {
-  key: CriterionKey;
-  score: number;
-  maxScore: number;
-  comment: string;
-  evidence: string[];
-}
 
 export default async function ReviewSubmissionPage({
   params,
@@ -38,7 +36,7 @@ export default async function ReviewSubmissionPage({
       answers: { include: { grading: true, mediaAsset: true, question: true } },
     },
   });
-  if (!submission || submission.publication.assignment.teacherId !== teacher.id) notFound();
+  if (!submission || !ownsSubmission(submission, teacher.id)) notFound();
 
   const enrollment = await db.enrollment.findUnique({
     where: {
@@ -49,15 +47,14 @@ export default async function ReviewSubmissionPage({
     },
   });
   const studentName = enrollment?.displayName ?? submission.student.name;
-  const aiTotal = submission.answers.reduce((s, a) => s + (a.grading?.totalScore ?? 0), 0);
+  const aiTotal = aiTotalOf(submission.answers);
 
-  // Presign playback URLs server-side
-  const mediaUrls = new Map<string, string>();
-  for (const a of submission.answers) {
-    if (a.mediaAsset) {
-      mediaUrls.set(a.id, await presignDownload(a.mediaAsset.r2Key, 3600));
-    }
-  }
+  // Presign playback URLs server-side (parallel — independent calls)
+  const withMedia = submission.answers.filter((a) => a.mediaAsset);
+  const urls = await Promise.all(
+    withMedia.map((a) => presignDownload(a.mediaAsset!.r2Key, 3600))
+  );
+  const mediaUrls = new Map(withMedia.map((a, i) => [a.id, urls[i]]));
 
   return (
     <div className="space-y-6">
@@ -94,15 +91,17 @@ export default async function ReviewSubmissionPage({
 
       {submission.answers.map((answer, i) => {
         const grading = answer.grading;
-        const scores = (grading?.scores ?? []) as unknown as CriterionScore[];
-        const flags = (grading?.flags ?? {}) as Record<string, unknown>;
+        const scores = parseCriterionScores(grading?.scores);
+        const flags = parseFlags(grading?.flags);
+        const strengths = parseStringList(grading?.strengths);
+        const improvements = parseStringList(grading?.improvements);
         const meta = (answer.transcriptMeta ?? {}) as {
           words?: { word: string; start: number; end: number; confidence: number }[];
         };
         const flagLabels = [
-          flags.offTopic === true && "疑似跑题",
-          flags.tooShort === true && "回答过短",
-          flags.unintelligible === true && "难以辨识",
+          flags.offTopic && "疑似跑题",
+          flags.tooShort && "回答过短",
+          flags.unintelligible && "难以辨识",
           grading?.confidence === "low" && "AI 置信度低",
         ].filter(Boolean) as string[];
 
@@ -167,6 +166,30 @@ export default async function ReviewSubmissionPage({
                   <strong>本题 AI 得分 {Math.round(grading.totalScore)} 分</strong> ·{" "}
                   {grading.overallFeedback}
                 </p>
+                {(strengths.length > 0 || improvements.length > 0) && (
+                  <div className="grid gap-2 text-sm sm:grid-cols-2">
+                    {strengths.length > 0 && (
+                      <div className="rounded-lg bg-emerald-50 p-2">
+                        <p className="font-medium text-emerald-800">优点</p>
+                        <ul className="list-inside list-disc text-emerald-700">
+                          {strengths.map((s, j) => (
+                            <li key={j}>{s}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {improvements.length > 0 && (
+                      <div className="rounded-lg bg-amber-50 p-2">
+                        <p className="font-medium text-amber-800">改进建议</p>
+                        <ul className="list-inside list-disc text-amber-700">
+                          {improvements.map((s, j) => (
+                            <li key={j}>{s}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </Card>

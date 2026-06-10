@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { rubricSchema } from "./rubric";
+import { rubricSchema, CRITERION_KEYS } from "./rubric";
 
 // What Claude must return when generating an assignment.
 export const generatedAssignmentSchema = z.object({
@@ -30,16 +30,7 @@ const rubricJson = {
       items: {
         type: "object",
         properties: {
-          key: {
-            type: "string",
-            enum: [
-              "content_relevance",
-              "grammar",
-              "vocabulary",
-              "fluency",
-              "coherence",
-            ],
-          },
+          key: { type: "string", enum: [...CRITERION_KEYS] },
           name: { type: "string" },
           weight: { type: "number" },
           levels: {
